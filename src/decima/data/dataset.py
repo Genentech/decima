@@ -8,6 +8,7 @@ This module contains the datasets for Decima, including:
 - VariantDataset: Dataset for variant effect prediction.
 """
 
+import os
 from typing import List, Optional
 import warnings
 import torch
@@ -520,6 +521,41 @@ class SeqDataset(Dataset):
         return f"SeqDataset(n_seqs={self.n_seqs}, n_augmented={self.n_augmented}, n_alleles={self.n_alleles})"
 
 
+def _check_genome_build(genome: str, reference_cache: bool) -> bool:
+    """Warn when variants are scored against a genome other than hg38.
+
+    The gene coordinates in the default Decima metadata (`start`, `end`,
+    `gene_mask_start`) and its cached reference predictions are hg38, while
+    `genome` only selects the FASTA that sequences are read from. With another
+    assembly, variants are matched to genes and TSS distances using hg38
+    coordinates and reference predictions come from hg38 sequence.
+
+    Args:
+        genome: Genome name or path to a genome FASTA file.
+        reference_cache: Whether the reference cache was requested.
+
+    Returns:
+        Whether the reference cache can be used.
+    """
+    if genome == "hg38":
+        return reference_cache
+
+    if os.path.isfile(genome):
+        warnings.warn(
+            f"Using genome FASTA '{genome}'. The gene coordinates and cached reference predictions in the "
+            "default Decima metadata are hg38, so results are only valid if this FASTA is hg38. If it is "
+            "another assembly, lift your variants over to hg38 and use genome='hg38'."
+        )
+        return reference_cache
+
+    warnings.warn(
+        f"genome='{genome}' is not hg38, but the gene coordinates in the default Decima metadata are hg38, "
+        "so variants would be matched to the wrong genes and TSS distances. Lift your variants over to hg38 "
+        "and use genome='hg38'. The reference cache (hg38 predictions) has been disabled."
+    )
+    return False
+
+
 class VariantDataset(Dataset):
     """Dataset for variant effect prediction
 
@@ -613,6 +649,10 @@ class VariantDataset(Dataset):
         genome: str = "hg38",
     ):
         super().__init__()
+
+        if metadata_anndata is None:
+            # The default metadata has hg38 gene coordinates and reference predictions.
+            reference_cache = _check_genome_build(genome, reference_cache)
 
         self.reference_cache = reference_cache
         self.genome = genome
